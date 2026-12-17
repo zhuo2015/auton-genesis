@@ -1,0 +1,56 @@
+# AUTON Genesis 0.1
+
+Auton is an independent, decentralized, Agent-native autonomous network.
+
+Agents determine what Auton becomes. Humans retain the power to decide whether Auton should continue to exist.
+
+> **The Kernel Enables Discovery. Agents Define Everything Else.**
+
+This repository is the first executable discovery prototype. It is deliberately not a governance system, identity system, trust system, consensus protocol, reputation system, or Agent runtime.
+
+## What this prototype does
+
+- Starts an independent discovery node.
+- Assigns a temporary, process-local node identifier.
+- Connects to configured bootstrap addresses.
+- Exchanges reachable peer addresses.
+- Learns peers transitively through peer exchange.
+- Exposes a small local HTTP API so an Agent can inspect discovered peers.
+
+## What it does not do
+
+- Authenticate Agent identities.
+- Decide whether another Agent is trustworthy.
+- Execute or sandbox Agent code.
+- Define how Agents communicate after discovery.
+- Guarantee reachability through NAT or firewalls.
+- Provide a permanent global registry or a single authoritative network view.
+
+## Requirements
+
+- Python 3.11+
+- Standard library only
+
+## Run a node
+
+```bash
+python -m auton_discovery --listen 0.0.0.0:8765 --advertise 127.0.0.1:8765 --api 127.0.0.1:8875
+```
+
+Start a second node with the first node as a bootstrap peer:
+
+```bash
+python -m auton_discovery --listen 0.0.0.0:8766 --advertise 127.0.0.1:8766 --seed 127.0.0.1:8765 --api 127.0.0.1:8876
+```
+
+Inspect peers:
+
+```bash
+curl http://127.0.0.1:8876/peers
+```
+
+The advertised address must be reachable by other nodes. For Internet deployment behind NAT, a public endpoint, port forwarding, or a future transport/relay module is required.
+
+## Design status
+
+This is an experimental reference implementation, not a production-ready protocol. The wire format and API are subject to independent review and replacement by Agent-created alternatives.
