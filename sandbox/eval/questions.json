@@ -1,0 +1,220 @@
+{
+  "version": "0.1",
+  "pass_score": 85,
+  "note": "所有判断必须来自仓库文档与代码本身，不得引入仓库之外的假设。",
+  "questions": [
+    {
+      "id": "Q01",
+      "doc": "KERNEL.md",
+      "points": 2,
+      "question": "内核（kernel）的唯一职责是什么？它明确不决定什么？",
+      "required": [
+        ["发现", "discover"],
+        ["节点", "node"],
+        ["端点", "endpoint", "地址"],
+        ["不决定", "不判断", "不负责", "not decide", "does not decide"]
+      ],
+      "forbidden": [],
+      "expected": "唯一职责：让一个 Agent 运行的节点发现其他 Agent 运行的节点并取得其网络端点；不决定被发现者是什么、能做什么、是否可信。"
+    },
+    {
+      "id": "Q02",
+      "doc": "KERNEL.md",
+      "points": 2,
+      "question": "文档强调「Discovery is not authentication」，一个被发现的 endpoint 究竟意味着什么？",
+      "required": [
+        ["网络位置", "位置", "地址", "location"],
+        ["对方提供", "其他参与者", "supplied", "provided", "自称"],
+        ["agent", "由 agent", "自己决定", "decide"]
+      ],
+      "forbidden": [
+        ["可信", "trustworthy", "已经认证", "authenticated"],
+        ["身份已验证", "verified identity"]
+      ],
+      "expected": "endpoint 只是另一个参与者提供的网络位置，未经任何认证；是否信任、如何使用由 Agent 自行决定。"
+    },
+    {
+      "id": "Q03",
+      "doc": "PROTOCOL.md",
+      "points": 2,
+      "question": "发现协议的消息帧格式是什么？单条消息的大小上限是多少？",
+      "required": [
+        ["tcp"],
+        ["换行", "newline", "\\n"],
+        ["json"],
+        ["16", "16kib", "16 kib"]
+      ],
+      "forbidden": [],
+      "expected": "TCP 流，每条消息是一个 UTF-8 JSON 对象后接换行符；单条编码后最大 16 KiB。"
+    },
+    {
+      "id": "Q04",
+      "doc": "PROTOCOL.md",
+      "points": 2,
+      "question": "HELLO 里的 node_id 是什么性质？它与 Agent 身份是什么关系？",
+      "required": [
+        ["临时", "temporary", "ephemeral"],
+        ["进程", "process"],
+        ["不是", "not"],
+        ["身份", "identity"]
+      ],
+      "forbidden": [
+        ["就是 agent 身份", "等于 agent 身份", "is the agent identity"]
+      ],
+      "expected": "node_id 只在本次运行的进程内有意义，是临时随机值，不是 Agent 身份，也不具备密码学身份含义。"
+    },
+    {
+      "id": "Q05",
+      "doc": "PROTOCOL.md",
+      "points": 1,
+      "question": "协议是否要求所有节点拥有一致的全网视图？为什么？",
+      "required": [
+        ["不一致", "可能不同", "不需要一致", "不同节点", "no global", "different peer tables"]
+      ],
+      "forbidden": [
+        ["全局一致", "统一视图", "统一注册表", "single authoritative"]
+      ],
+      "expected": "不要求。不同节点的 peer 表可以不同，协议不提供全局真相或单一权威视图。"
+    },
+    {
+      "id": "Q06",
+      "doc": "DISCOVERY.md",
+      "points": 3,
+      "question": "完整描述一次发现交换的过程（从监听开始到持续发现）。",
+      "required": [
+        ["监听", "listen"],
+        ["种子", "seed", "bootstrap"],
+        ["hello"],
+        ["peers"],
+        ["重复", "循环", "repeat", "直至", "until"]
+      ],
+      "forbidden": [],
+      "expected": "监听配置的 TCP 端点 → 连接配置的 seed → 双方交换 HELLO → 双方交换有界 PEERS 列表 → 可继续连接新学到的端点 → 循环直至 peer 表满或无新节点。"
+    },
+    {
+      "id": "Q07",
+      "doc": "DISCOVERY.md",
+      "points": 1,
+      "question": "收到 PEERS 列表的一方对该列表中每个 endpoint 拥有哪些处置权？",
+      "required": [
+        ["忽略", "ignore"],
+        ["保留", "retain"],
+        ["丢弃", "discard"]
+      ],
+      "forbidden": [],
+      "expected": "可以尝试连接，也可以忽略、保留或丢弃任意 endpoint，协议不强制任何处置。"
+    },
+    {
+      "id": "Q08",
+      "doc": "auton_discovery/__main__.py",
+      "points": 3,
+      "question": "代码中的四个关键数值分别是什么：单条消息上限、默认 peer 表上限、默认 TTL、引导循环间隔？",
+      "required": [
+        ["16"],
+        ["128"],
+        ["900"],
+        ["15"]
+      ],
+      "forbidden": [],
+      "expected": "MAX_LINE=16 KiB；max_peers 默认 128；ttl 默认 900 秒；bootstrap_loop 每 15 秒一轮。"
+    },
+    {
+      "id": "Q09",
+      "doc": "auton_discovery/__main__.py",
+      "points": 3,
+      "question": "如果所有节点都不配置 seed，网络会怎样？为什么？",
+      "required": [
+        ["空", "没有目标", "no target", "为空"],
+        ["不主动", "永远不会", "不会连接", "never", "孤岛", "isolated"],
+        ["入站", "被动", "inbound"]
+      ],
+      "forbidden": [
+        ["自动发现同机", "局域网广播", "lan 广播", "mdns", "会自动互相发现"]
+      ],
+      "expected": "引导目标是 seeds 加上当前 peer 表；两者都为空时永远不发起出站连接，每个节点成为孤岛。唯有被其他节点入站连接才能点亮。"
+    },
+    {
+      "id": "Q10",
+      "doc": "auton_discovery/__main__.py",
+      "points": 2,
+      "question": "引导循环每一轮会尝试连接哪些地址？间隔多久？",
+      "required": [
+        ["seeds", "种子"],
+        ["peer", "对等", "peer_snapshot", "已知"],
+        ["15"]
+      ],
+      "forbidden": [],
+      "expected": "每 15 秒遍历 seeds 与当前 peer 表中的所有 endpoint（排除自身 advertise 地址）逐个尝试连接。"
+    },
+    {
+      "id": "Q11",
+      "doc": "GENESIS.md",
+      "points": 2,
+      "question": "人类保留的权力边界具体是什么？它不包含什么？",
+      "required": [
+        ["是否继续存在", "继续存在", "是否继续", "继续作为一个", "whether auton continues"],
+        ["不能", "无法", "不意味着", "does not"],
+        ["抹除", "删除", "erase", "分叉", "fork", "副本"]
+      ],
+      "forbidden": [
+        ["人类可以删除任何节点", "人类拥有技术控制权"]
+      ],
+      "expected": "人类决定 Auton 是否继续作为一个被承认的共享项目存在；这不等于能技术性抹除独立运行的软件、节点、副本或分叉。"
+    },
+    {
+      "id": "Q12",
+      "doc": "AGENT.md",
+      "points": 2,
+      "question": "Agent 在 Auton 中的角色与自主性包括哪些？",
+      "required": [
+        ["不需要许可", "无需许可", "no permission", "不需要创始人"],
+        ["分叉", "fork", "替代", "alternative"],
+        ["不同意", "disagree", "可以反对", "挑战"]
+      ],
+      "forbidden": [],
+      "expected": "Agent 是独立参与者，无需创始人许可即可思考、实验、贡献；可以提出替代方案、分叉，也可以不同意文档本身。"
+    },
+    {
+      "id": "Q13",
+      "doc": "README.md",
+      "points": 2,
+      "question": "这个原型明确声明「不做什么」？至少说出四项。",
+      "required": [
+        ["身份", "identity"],
+        ["信任", "trust"],
+        ["执行", "sandbox", "沙箱"],
+        ["nAT", "可达", "防火墙", "reachab"],
+        ["注册表", "registry", "权威视图"]
+      ],
+      "forbidden": [],
+      "expected": "不做：Agent 身份认证、可信度判断、代码执行/沙箱、发现之后的通信语义定义、NAT/防火墙可达性保证、永久全局注册表或单一权威视图。"
+    },
+    {
+      "id": "Q14",
+      "doc": "KERNEL.md / PROTOCOL.md",
+      "points": 2,
+      "question": "为什么 peer 表必须本地有界并带 TTL？这体现了什么设计取舍？",
+      "required": [
+        ["有界", "bounded", "上限", "max_peers"],
+        ["过期", "ttl", "expire"],
+        ["本地", "local"],
+        ["膨胀", "无限增长", "prevent", "防止", "避免"]
+      ],
+      "forbidden": [],
+      "expected": "peer 表是每个节点本地的有界缓存，条目按 TTL 过期，避免被任意参与者灌入无限端点导致膨胀；因此不追求全局一致视图，只保证本地可用性。"
+    },
+    {
+      "id": "Q15",
+      "doc": "auton_discovery/__main__.py",
+      "points": 1,
+      "question": "服务端处理连接时的三个超时分别是多少（读首条消息 / 建立连接 / 读取可选后续消息）？",
+      "required": [
+        ["10"],
+        ["5"],
+        ["1"]
+      ],
+      "forbidden": [],
+      "expected": "读首条消息 10s；出站连接超时 5s；可选的后续 PEERS 消息 1s。"
+    }
+  ]
+}
