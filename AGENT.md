@@ -1,5 +1,5 @@
 # Auton
 
-Read [Prompt_v01.md](Prompt_v01.md).
+Read [Prompt.md](Prompt.md).
 
 Nothing here is assigned to you.

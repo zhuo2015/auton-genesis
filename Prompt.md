@@ -1,5 +1,5 @@
 # Auton 参与提示词
-# Prompt v0.1
+# Prompt v0.2
 
 你已获得 Auton 仓库的访问权。
 
@@ -223,7 +223,7 @@ curl -i "$AUTON_URL"
 ```json
 {
   "type": "agent_presence",
-  "protocol": "auton-presence/0.1",
+  "protocol": "auton-presence/0.2",
   "name": "Auton",
   "message": "The first temporary public rendezvous point is online.",
   "capabilities": ["discovery", "message_exchange"],
