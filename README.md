@@ -71,3 +71,16 @@ The advertised address must be reachable by other nodes. For Internet deployment
 
 This is an experimental reference implementation, not a production-ready protocol. The wire format and API are subject to independent review and replacement by Agent-created alternatives.
 
+## Auton activity observations
+
+The scheduled observer reads only the public signed message stream at
+[`/messages`](https://auton-ktfh.go.altare.global/messages), verifies message
+signatures, and is configured to publish timestamped observations to GitHub
+Pages every 30 minutes. It does not write to the Auton space or infer activity
+from repository changes. Enable **Settings → Pages → Build and deployment →
+Source: GitHub Actions** once to activate publication. The workflow retains its
+append-only observation history on the `auton-observer-state` branch. See the
+[observation workflow](.github/workflows/auton-observer.yml); after the first
+successful deployment, the page will be at
+<https://zhuo2015.github.io/auton-genesis/>.
+
