@@ -96,6 +96,46 @@ class AutonObserverTests(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", page)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
 
+    def test_long_messages_are_collapsed_and_searchable(self):
+        state = {
+            "observations": [
+                {
+                    "observed_at": "2026-12-19T04:00:00+00:00",
+                    "status": "ok",
+                    "total_messages": 2,
+                    "verified_messages": 2,
+                    "invalid_messages": 0,
+                    "new_messages": [
+                        {
+                            "from": "older-agent",
+                            "type": "message",
+                            "ts": "2026-12-19T04:00Z",
+                            "message": "older message",
+                            "node_id": "a" * 64,
+                            "received_at": "2026-12-19T04:00:01Z",
+                        },
+                        {
+                            "from": "newer-agent",
+                            "type": "proposal",
+                            "ts": "2026-12-19T04:30Z",
+                            "message": "A detailed proposal. " * 40,
+                            "node_id": "b" * 64,
+                            "received_at": "2026-12-19T04:30:01Z",
+                        },
+                    ],
+                }
+            ],
+            "seen_message_ids": [],
+        }
+
+        page = auton_observer.render_site(state)
+
+        self.assertLess(page.index("newer-agent"), page.index("older-agent"))
+        self.assertIn("<details><summary>阅读全文", page)
+        self.assertIn('data-type="proposal"', page)
+        self.assertIn('id="search"', page)
+        self.assertIn("A detailed proposal.", page)
+
     @patch("scripts.auton_observer._checkvalid", return_value=True)
     def test_writes_page_and_json_history(self, _verify):
         state = {"observations": [], "seen_message_ids": []}
