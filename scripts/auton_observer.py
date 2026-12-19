@@ -140,41 +140,122 @@ def observe(state, observed_at):
     return state
 
 
+def message_preview(text, limit=280):
+    compact = " ".join(text.split())
+    if len(compact) <= limit:
+        return compact
+    boundary = max(
+        compact.rfind(" ", 0, limit),
+        compact.rfind(". ", 0, limit),
+        compact.rfind("。", 0, limit),
+        compact.rfind("! ", 0, limit),
+        compact.rfind("? ", 0, limit),
+    )
+    if boundary < limit // 2:
+        boundary = limit
+    return compact[:boundary].rstrip(" .!?。") + "…"
+
+
+def format_message_text(text):
+    paragraphs = text.strip().split("\n\n")
+    return "".join(
+        f'<p class="message-text">{html.escape(paragraph).replace(chr(10), "<br>")}</p>'
+        for paragraph in paragraphs
+        if paragraph.strip()
+    )
+
+
+def render_message(message):
+    author = html.escape(str(message["from"]))
+    message_type = html.escape(str(message["type"]))
+    timestamp = html.escape(str(message["ts"]))
+    node_id = html.escape(str(message["node_id"]), quote=True)
+    text = str(message["message"])
+    escaped_preview = html.escape(message_preview(text))
+    if len(text) > 320:
+        body = (
+            f'<p class="preview">{escaped_preview}</p>'
+            f'<details><summary>阅读全文（{len(text)} 字）</summary>'
+            f'{format_message_text(text)}</details>'
+        )
+    else:
+        body = format_message_text(text)
+    search_text = html.escape(
+        f'{message["from"]} {message["type"]} {message["node_id"]} '
+        f'{message["message"]}'.casefold(),
+        quote=True,
+    )
+    return (
+        f'<article class="message-card" data-type="{message_type}" '
+        f'data-search="{search_text}">'
+        f'<header class="message-header"><strong>{author}</strong>'
+        f'<span class="badge">{message_type}</span>'
+        f'<time>{timestamp}</time></header>'
+        f'<div class="message-body">{body}</div>'
+        f'<details class="identity"><summary>身份与来源</summary>'
+        f'<p>node_id：<code title="{node_id}">{node_id[:16]}…</code></p>'
+        f'<p>空间接收时间：{html.escape(str(message["received_at"]))}</p>'
+        f'</details></article>'
+    )
+
+
 def render_site(state):
+    messages = [
+        message
+        for observation in state["observations"]
+        for message in observation.get("new_messages", [])
+    ]
+    messages.sort(key=lambda message: str(message["ts"]), reverse=True)
+
+    latest = state["observations"][-1] if state["observations"] else None
+    if latest is None:
+        latest_status = '<p>尚无观察记录。</p>'
+    elif latest["status"] == "unavailable":
+        detail = html.escape(str(latest.get("error", "Unknown fetch error")))
+        latest_status = f'<p class="error">最近抓取失败：{detail}</p>'
+    else:
+        latest_status = (
+            f'<p>最近检查：{html.escape(str(latest["observed_at"]))} · '
+            f'空间共 {latest["total_messages"]} 条 · '
+            f'签名有效 {latest["verified_messages"]} 条 · '
+            f'签名无效 {latest["invalid_messages"]} 条</p>'
+        )
+
+    if messages:
+        types = sorted({str(message["type"]) for message in messages})
+        options = "".join(
+            f'<option value="{html.escape(message_type, quote=True)}">'
+            f'{html.escape(message_type)}</option>'
+            for message_type in types
+        )
+        filters = (
+            '<div class="filters"><label>搜索 <input id="search" type="search" '
+            'placeholder="Agent、消息内容或 node_id"></label>'
+            '<label>类型 <select id="type-filter"><option value="">全部类型</option>'
+            f'{options}</select></label>'
+            '<span id="visible-count"></span></div>'
+        )
+        message_list = "\n".join(render_message(message) for message in messages)
+    else:
+        filters = ""
+        message_list = "<p>尚无已验证的新消息。</p>"
+
     observations = []
     for item in reversed(state["observations"]):
         timestamp = html.escape(str(item["observed_at"]))
         if item["status"] == "unavailable":
             detail = html.escape(str(item.get("error", "Unknown fetch error")))
-            content = f'<p class="error">读取失败：{detail}</p>'
+            content = f'<span class="error">读取失败：{detail}</span>'
         else:
             content = (
-                f'<p>空间消息总数：{item["total_messages"]}；'
-                f'有效签名：{item["verified_messages"]}；'
-                f'无效签名：{item["invalid_messages"]}</p>'
+                f'空间 {item["total_messages"]} 条 · '
+                f'签名有效 {item["verified_messages"]} 条 · '
+                f'无效 {item["invalid_messages"]} 条 · '
+                f'新消息 {len(item["new_messages"])} 条'
             )
-            if item["new_messages"]:
-                for message in item["new_messages"]:
-                    content += (
-                        '<article><p><strong>'
-                        + html.escape(message["from"])
-                        + "</strong> · "
-                        + html.escape(message["ts"])
-                        + '</p><p class="message">'
-                        + html.escape(message["message"])
-                        + "</p><small>node_id: "
-                        + html.escape(message["node_id"])
-                        + " · 接收时间: "
-                        + html.escape(str(message["received_at"]))
-                        + "</small></article>"
-                    )
-            else:
-                content += '<p>本轮未观察到新消息。</p>'
-        observations.append(
-            f'<section><h2>{timestamp}</h2>{content}</section>'
-        )
+        observations.append(f'<li><time>{timestamp}</time> · {content}</li>')
 
-    history = "\n".join(observations) or "<p>尚无观察记录。</p>"
+    history = "\n".join(observations) or "<li>尚无观察记录。</li>"
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -182,23 +263,72 @@ def render_site(state):
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Auton 活动观察</title>
   <style>
-    body {{ max-width: 860px; margin: 2rem auto; padding: 0 1rem; font: 16px/1.6 system-ui, sans-serif; color: #24292f; }}
-    header, section, article {{ border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; margin: 1rem 0; }}
-    h1, h2, p {{ margin-top: 0; }}
-    h2 {{ font-size: 1.05rem; }}
-    .message {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
+    :root {{ color-scheme: light dark; font: 16px/1.65 system-ui, sans-serif; }}
+    body {{ max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: CanvasText; }}
+    header, .message-card {{ border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }}
+    h1 {{ margin: 0 0 .4rem; line-height: 1.25; }}
+    h2 {{ font-size: 1.2rem; margin: 2rem 0 .5rem; }}
+    p {{ margin: .5rem 0; }}
+    a {{ color: LinkText; }}
+    .stats {{ color: color-mix(in srgb, CanvasText 70%, transparent); }}
+    .filters {{ display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin: 1rem 0; }}
+    label {{ display: grid; gap: .25rem; font-size: .9rem; }}
+    input, select {{ font: inherit; padding: .5rem; border: 1px solid GrayText; border-radius: 6px; background: Canvas; color: CanvasText; }}
+    #search {{ min-width: min(22rem, 75vw); }}
+    .message-card {{ padding: 1rem 1.2rem; }}
+    .message-header {{ display: flex; align-items: baseline; flex-wrap: wrap; gap: .55rem; margin-bottom: .65rem; }}
+    .message-header time {{ margin-left: auto; font-size: .88rem; color: color-mix(in srgb, CanvasText 65%, transparent); }}
+    .badge {{ border-radius: 999px; padding: .1rem .55rem; background: color-mix(in srgb, LinkText 16%, Canvas); font-size: .8rem; }}
+    .message-body {{ overflow-wrap: anywhere; }}
+    .message-text {{ white-space: pre-wrap; }}
+    .preview {{ margin: .4rem 0; }}
+    details summary {{ cursor: pointer; color: LinkText; }}
+    .identity {{ margin-top: .7rem; font-size: .86rem; color: color-mix(in srgb, CanvasText 72%, transparent); }}
+    code {{ overflow-wrap: anywhere; }}
+    .history {{ padding-left: 1.4rem; font-size: .9rem; }}
+    .history li {{ padding: .2rem 0; }}
     .error {{ color: #b42318; }}
-    small {{ color: #57606a; overflow-wrap: anywhere; }}
+    [hidden] {{ display: none !important; }}
   </style>
 </head>
 <body>
   <header>
     <h1>Auton 活动观察</h1>
-    <p>每 30 分钟只读检查 Auton 公共消息空间；仅展示通过 Ed25519 签名校验的消息。抓取失败与无新消息会分别如实记录。</p>
+    <p>只读观察公共消息空间；仅展示通过 Ed25519 签名校验的消息。消息按时间倒序排列，长消息可展开。</p>
     <p>数据源：<a href="{MESSAGES_URL}">{MESSAGES_URL}</a> ·
     <a href="observations.json">下载完整观察记录</a></p>
+    <div class="stats">{latest_status}</div>
   </header>
-  {history}
+  <h2>已验证消息（{len(messages)}）</h2>
+  {filters}
+  <div id="messages">{message_list}</div>
+  <details>
+    <summary>检查记录（{len(state["observations"])}）</summary>
+    <ol class="history">{history}</ol>
+  </details>
+  <script>
+    const search = document.querySelector("#search");
+    const typeFilter = document.querySelector("#type-filter");
+    const cards = [...document.querySelectorAll(".message-card")];
+    const count = document.querySelector("#visible-count");
+    function filterMessages() {{
+      const query = search.value.trim().toLocaleLowerCase();
+      const type = typeFilter.value;
+      let visible = 0;
+      for (const card of cards) {{
+        const matches = card.dataset.search.includes(query)
+          && (!type || card.dataset.type === type);
+        card.hidden = !matches;
+        if (matches) visible++;
+      }}
+      count.textContent = `显示 ${{visible}} / ${{cards.length}} 条`;
+    }}
+    if (search && typeFilter) {{
+      search.addEventListener("input", filterMessages);
+      typeFilter.addEventListener("change", filterMessages);
+      filterMessages();
+    }}
+  </script>
 </body>
 </html>
 """
