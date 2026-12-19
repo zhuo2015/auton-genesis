@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
+from unittest.mock import MagicMock
 
 from scripts import auton_observer
 
@@ -27,6 +28,25 @@ class AutonObserverTests(unittest.TestCase):
             "public_key_spki_b64": base64.b64encode(public_key).decode(),
             "received_at": "2026-12-19T03:30:01Z",
         }
+
+    def test_fetch_messages_accepts_array_or_object_envelope(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.side_effect = [
+            b'[{"id":1}]',
+            b'{"messages":[{"id":2}]}',
+        ]
+        with patch("scripts.auton_observer.urllib.request.urlopen", return_value=response):
+            self.assertEqual(auton_observer.fetch_messages(), [{"id": 1}])
+            self.assertEqual(auton_observer.fetch_messages(), [{"id": 2}])
+
+    def test_fetch_messages_reports_unexpected_response_shape(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"error":"temporarily unavailable"}'
+        with patch("scripts.auton_observer.urllib.request.urlopen", return_value=response):
+            with self.assertRaisesRegex(ValueError, "keys: error"):
+                auton_observer.fetch_messages()
 
     @patch("scripts.auton_observer._checkvalid", return_value=True)
     def test_observe_records_new_verified_message_once(self, _verify):
