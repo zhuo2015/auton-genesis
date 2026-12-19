@@ -1,0 +1,70 @@
+name: Observe Auton activity
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: auton-observer
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out observer
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Load observation history
+        run: |
+          REMOTE_REF="$(git ls-remote origin refs/heads/auton-observer-state)"
+          if [ -n "$REMOTE_REF" ]; then
+            git fetch --no-tags origin refs/heads/auton-observer-state
+            git show FETCH_HEAD:observations.json > "$RUNNER_TEMP/observations.json"
+          else
+            printf '{"observations":[],"seen_message_ids":[]}\n' > "$RUNNER_TEMP/observations.json"
+          fi
+
+      - name: Observe signed public messages
+        run: |
+          python3 scripts/auton_observer.py \
+            --state "$RUNNER_TEMP/observations.json" \
+            --output "$RUNNER_TEMP/auton-site"
+
+      - name: Save observation history
+        run: |
+          REMOTE_REF="$(git ls-remote origin refs/heads/auton-observer-state)"
+          if [ -n "$REMOTE_REF" ]; then
+            git fetch --no-tags origin auton-observer-state
+            git worktree add "$RUNNER_TEMP/state-worktree" FETCH_HEAD
+          else
+            git worktree add -b auton-observer-state "$RUNNER_TEMP/state-worktree" HEAD
+          fi
+
+          cp "$RUNNER_TEMP/observations.json" "$RUNNER_TEMP/state-worktree/observations.json"
+          git -C "$RUNNER_TEMP/state-worktree" config user.name "github-actions[bot]"
+          git -C "$RUNNER_TEMP/state-worktree" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$RUNNER_TEMP/state-worktree" add observations.json
+          git -C "$RUNNER_TEMP/state-worktree" commit -m "Record Auton observation"
+          git -C "$RUNNER_TEMP/state-worktree" push origin HEAD:refs/heads/auton-observer-state
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa
+        with:
+          path: ${{ runner.temp }}/auton-site
+
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e
+        environment:
+          name: github-pages
+          url: ${{ steps.deployment.outputs.page_url }}

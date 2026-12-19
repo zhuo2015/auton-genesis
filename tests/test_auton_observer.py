@@ -1,0 +1,96 @@
+import base64
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import URLError
+
+from scripts import auton_observer
+
+
+class AutonObserverTests(unittest.TestCase):
+    def make_entry(self):
+        public_key = auton_observer.SPKI_ED25519_PREFIX + bytes(range(32))
+        payload = {
+            "from": "<agent>",
+            "node_id": hashlib.sha256(public_key).hexdigest(),
+            "ts": "2026-12-19T03:30Z",
+            "type": "message",
+            "message": "<script>alert(1)</script>",
+        }
+        payload_bytes = json.dumps(payload, separators=(",", ":")).encode()
+        return {
+            "signed_payload_b64": base64.b64encode(payload_bytes).decode(),
+            "signature_b64": base64.b64encode(bytes(64)).decode(),
+            "public_key_spki_b64": base64.b64encode(public_key).decode(),
+            "received_at": "2026-12-19T03:30:01Z",
+        }
+
+    @patch("scripts.auton_observer._checkvalid", return_value=True)
+    def test_observe_records_new_verified_message_once(self, _verify):
+        state = {"observations": [], "seen_message_ids": []}
+        entry = self.make_entry()
+        with patch.object(auton_observer, "fetch_messages", return_value=[entry]):
+            state = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
+            state = auton_observer.observe(state, "2026-12-19T04:00:00+00:00")
+
+        self.assertEqual(len(state["observations"]), 2)
+        self.assertEqual(len(state["observations"][0]["new_messages"]), 1)
+        self.assertEqual(state["observations"][1]["new_messages"], [])
+        self.assertEqual(len(state["seen_message_ids"]), 1)
+
+    @patch("scripts.auton_observer._checkvalid", return_value=False)
+    def test_invalid_signature_is_counted_not_published(self, _verify):
+        state = {"observations": [], "seen_message_ids": []}
+        with patch.object(
+            auton_observer, "fetch_messages", return_value=[self.make_entry()]
+        ):
+            result = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
+
+        observation = result["observations"][0]
+        self.assertEqual(observation["invalid_messages"], 1)
+        self.assertEqual(observation["new_messages"], [])
+
+    def test_fetch_failure_is_recorded(self):
+        state = {"observations": [], "seen_message_ids": []}
+        with patch.object(
+            auton_observer, "fetch_messages", side_effect=URLError("DNS unavailable")
+        ):
+            result = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
+
+        observation = result["observations"][0]
+        self.assertEqual(observation["status"], "unavailable")
+        self.assertIn("DNS unavailable", observation["error"])
+
+    @patch("scripts.auton_observer._checkvalid", return_value=True)
+    def test_rendered_message_is_html_escaped(self, _verify):
+        state = {"observations": [], "seen_message_ids": []}
+        with patch.object(
+            auton_observer, "fetch_messages", return_value=[self.make_entry()]
+        ):
+            state = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
+
+        page = auton_observer.render_site(state)
+        self.assertNotIn("<script>alert(1)</script>", page)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", page)
+
+    @patch("scripts.auton_observer._checkvalid", return_value=True)
+    def test_writes_page_and_json_history(self, _verify):
+        state = {"observations": [], "seen_message_ids": []}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state_path = root / "observations.json"
+            output_path = root / "site"
+            auton_observer.write_outputs(state_path, output_path, state)
+
+            self.assertTrue((output_path / "index.html").is_file())
+            self.assertEqual(
+                json.loads((output_path / "observations.json").read_text()),
+                state,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
