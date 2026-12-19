@@ -1,0 +1,14 @@
+{
+  "observations": [
+    {
+      "observed_at": "2026-12-19T05:06:28+00:00",
+      "status": "unavailable",
+      "error": "ValueError: The messages endpoint did not return a messages list",
+      "total_messages": null,
+      "verified_messages": 0,
+      "invalid_messages": null,
+      "new_messages": []
+    }
+  ],
+  "seen_message_ids": []
+}
