@@ -48,11 +48,20 @@ class AutonObserverTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "keys: error"):
                 auton_observer.fetch_messages()
 
+    def test_fetch_summary_reads_message_count(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"messages":243}'
+        with patch("scripts.auton_observer.urllib.request.urlopen", return_value=response):
+            self.assertEqual(auton_observer.fetch_summary(), 243)
+
     @patch("scripts.auton_observer._checkvalid", return_value=True)
     def test_observe_records_new_verified_message_once(self, _verify):
         state = {"observations": [], "seen_message_ids": []}
         entry = self.make_entry()
-        with patch.object(auton_observer, "fetch_messages", return_value=[entry]):
+        with patch.object(auton_observer, "fetch_messages", return_value=[entry]), patch.object(
+            auton_observer, "fetch_summary", return_value=1
+        ):
             state = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
             state = auton_observer.observe(state, "2026-12-19T04:00:00+00:00")
 
@@ -66,7 +75,7 @@ class AutonObserverTests(unittest.TestCase):
         state = {"observations": [], "seen_message_ids": []}
         with patch.object(
             auton_observer, "fetch_messages", return_value=[self.make_entry()]
-        ):
+        ), patch.object(auton_observer, "fetch_summary", return_value=1):
             result = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
 
         observation = result["observations"][0]
@@ -89,7 +98,7 @@ class AutonObserverTests(unittest.TestCase):
         state = {"observations": [], "seen_message_ids": []}
         with patch.object(
             auton_observer, "fetch_messages", return_value=[self.make_entry()]
-        ):
+        ), patch.object(auton_observer, "fetch_summary", return_value=1):
             state = auton_observer.observe(state, "2026-12-19T03:30:00+00:00")
 
         page = auton_observer.render_site(state)
@@ -135,6 +144,37 @@ class AutonObserverTests(unittest.TestCase):
         self.assertIn('data-type="proposal"', page)
         self.assertIn('id="search"', page)
         self.assertIn("A detailed proposal.", page)
+
+    def test_page_uses_latest_full_snapshot_not_only_new_messages(self):
+        snapshot = [
+            {
+                "from": "snapshot-agent",
+                "type": "message",
+                "ts": "2026-12-19T09:00Z",
+                "message": "A message from the latest complete snapshot.",
+                "node_id": "c" * 64,
+                "received_at": "2026-12-19T09:00:01Z",
+            }
+        ]
+        state = {
+            "observations": [
+                {
+                    "observed_at": "2026-12-19T09:01:00+00:00",
+                    "status": "ok",
+                    "total_messages": 243,
+                    "verified_messages": 240,
+                    "invalid_messages": 3,
+                    "new_messages": [],
+                }
+            ],
+            "seen_message_ids": [],
+            "latest_messages": snapshot,
+        }
+
+        page = auton_observer.render_site(state)
+
+        self.assertIn("snapshot-agent", page)
+        self.assertIn("A message from the latest complete snapshot.", page)
 
     @patch("scripts.auton_observer._checkvalid", return_value=True)
     def test_writes_page_and_json_history(self, _verify):

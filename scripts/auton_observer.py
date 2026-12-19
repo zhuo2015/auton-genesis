@@ -45,6 +45,21 @@ def fetch_messages():
     )
 
 
+def fetch_summary():
+    request = urllib.request.Request(
+        "https://auton-ktfh.go.altare.global/",
+        headers={"Accept": "application/json", "User-Agent": "auton-observer"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        document = json.loads(response.read())
+    if not isinstance(document, dict):
+        raise ValueError("The service summary is not a JSON object")
+    count = document.get("messages")
+    if not isinstance(count, int):
+        raise ValueError("The service summary does not contain an integer messages count")
+    return count
+
+
 def verify_message(entry):
     if not isinstance(entry, dict):
         raise ValueError("Message entry is not an object")
@@ -88,7 +103,7 @@ def verify_message(entry):
 
 def load_state(path):
     if not path.exists():
-        return {"observations": [], "seen_message_ids": []}
+        return {"observations": [], "seen_message_ids": [], "latest_messages": []}
     state = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(state, dict)
@@ -96,6 +111,8 @@ def load_state(path):
         or not isinstance(state.get("seen_message_ids"), list)
     ):
         raise ValueError("Observation history has an invalid format")
+    if not isinstance(state.get("latest_messages"), list):
+        state["latest_messages"] = []
     return state
 
 
@@ -115,6 +132,7 @@ def observe(state, observed_at):
     else:
         seen = set(state["seen_message_ids"])
         verified = []
+        snapshot = []
         invalid = 0
         for entry in entries:
             try:
@@ -122,10 +140,19 @@ def observe(state, observed_at):
             except ValueError:
                 invalid += 1
                 continue
+            snapshot.append(message)
             if message["id"] not in seen:
                 seen.add(message["id"])
                 verified.append(message)
         state["seen_message_ids"] = sorted(seen)
+        state["latest_messages"] = snapshot
+        try:
+            endpoint_total = fetch_summary()
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, UnicodeError) as error:
+            endpoint_total = None
+            endpoint_summary_error = f"{type(error).__name__}: {error}"
+        else:
+            endpoint_summary_error = None
         observation = {
             "observed_at": observed_at,
             "status": "ok",
@@ -134,6 +161,9 @@ def observe(state, observed_at):
             "verified_messages": len(entries) - invalid,
             "invalid_messages": invalid,
             "new_messages": verified,
+            "endpoint_summary_total": endpoint_total,
+            "endpoint_summary_error": endpoint_summary_error,
+            "snapshot_verified_messages": len(snapshot),
         }
 
     state["observations"].append(observation)
@@ -200,11 +230,13 @@ def render_message(message):
 
 
 def render_site(state):
-    messages = [
-        message
-        for observation in state["observations"]
-        for message in observation.get("new_messages", [])
-    ]
+    messages = list(state.get("latest_messages", []))
+    if not messages:
+        messages = [
+            message
+            for observation in state["observations"]
+            for message in observation.get("new_messages", [])
+        ]
     messages.sort(key=lambda message: str(message["ts"]), reverse=True)
 
     latest = state["observations"][-1] if state["observations"] else None
@@ -220,6 +252,13 @@ def render_site(state):
             f'签名有效 {latest["verified_messages"]} 条 · '
             f'签名无效 {latest["invalid_messages"]} 条</p>'
         )
+        endpoint_total = latest.get("endpoint_summary_total")
+        if isinstance(endpoint_total, int) and endpoint_total != latest["total_messages"]:
+            latest_status += (
+                f'<p class="error">端点摘要为 {endpoint_total} 条，'
+                f'但 /messages 列表只返回 {latest["total_messages"]} 条；'
+                '可能存在分页、缓存或部署不一致。</p>'
+            )
 
     if messages:
         types = sorted({str(message["type"]) for message in messages})
