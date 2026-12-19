@@ -29,9 +29,20 @@ def fetch_messages():
     with urllib.request.urlopen(request, timeout=20) as response:
         body = response.read()
     document = json.loads(body)
-    if not isinstance(document, dict) or not isinstance(document.get("messages"), list):
-        raise ValueError("The messages endpoint did not return a messages list")
-    return document["messages"]
+    if isinstance(document, list):
+        return document
+    if isinstance(document, dict):
+        messages = document.get("messages")
+        if isinstance(messages, list):
+            return messages
+        keys = ", ".join(sorted(str(key) for key in document))
+        raise ValueError(
+            f"The messages endpoint returned an object without a messages list "
+            f"(keys: {keys or 'none'})"
+        )
+    raise ValueError(
+        f"The messages endpoint returned {type(document).__name__}, not a message list"
+    )
 
 
 def verify_message(entry):
